@@ -1,30 +1,50 @@
 # AWS Athena + DuckDB: Local-to-Cloud SQL in 5 Minutes
 
+> **Watch the 5-minute hands-on walkthrough on YouTube:** https://www.youtube.com/watch?v=typEbA2Zb5k
+
 Companion repository for the hands-on engineering demo showing how to attach an **Amazon Athena (DuckDB Preview)** workgroup directly inside a local **DuckDB v2.0.1** session and run hybrid SQL joins combining S3 Parquet data with a local CSV file.
+
+All AWS infrastructure is defined with **AWS CDK (TypeScript)** under [`cdk/`](./cdk/). Only local Parquet generation and upload live in [`scripts/seed_data.sh`](./scripts/seed_data.sh).
 
 ## Prerequisites
 
+- **Node.js 20+** and **AWS CDK v2** (`npx cdk`)
 - **DuckDB `v2.0.1` or newer** (`brew install duckdb`)
-- **AWS CLI v2** (latest, released Dec 2026+ for DuckDB engine & Arrow streaming support: `brew install awscli`)
-- Valid AWS credentials (`aws sts get-caller-identity`) with permissions in [`iam-policy.json`](./iam-policy.json)
+- **AWS CLI v2** (Dec 2026+ build for Athena DuckDB engine & Arrow streaming support: `brew install awscli`)
+- Valid AWS credentials (`aws sts get-caller-identity`)
 
 ## Quickstart
 
-### 1. Provision the Demo Workgroup & Sample S3/Glue Dataset
+### 1. Provision AWS Infrastructure with CDK
 
 ```bash
-chmod +x setup_aws.sh cleanup_aws.sh
-./setup_aws.sh
+cd cdk
+npm install
+npx cdk bootstrap   # only needed once per AWS account/region
+npx cdk deploy
 ```
 
-This creates:
-- Athena workgroup `duckdb-demo-wg` using **Engine: `DuckDB`** and **Managed query results: Enabled**
-- A 250,000-row Parquet dataset (`orders.parquet`) uploaded to S3
-- Glue Data Catalog database `demo_db` and table `orders_parquet`
+This provisions:
+- **Amazon S3 bucket** (`athena-duckdb-demo-<account>-<region>`, encrypted, auto-deleted on `cdk destroy`)
+- **AWS Glue Data Catalog** database `demo_db` and external Parquet table `orders_parquet`
+- **Amazon Athena Workgroup** `duckdb-demo-wg` configured with **Engine: `DuckDB`** and **Managed query results: Enabled**
+- **Least-privilege IAM Managed Policy** (`AthenaDuckDbDemoAccess-<region>`)
 
-### 2. Run Local-to-Cloud SQL in DuckDB
+> **Tip:** Want to create `duckdb-demo-wg` manually in the AWS Console first? Pass `-c createWorkgroup=false` to `npx cdk deploy`.
 
-Launch `duckdb` from the repo root and run the statements in [`queries.sql`](./queries.sql):
+### 2. Generate & Upload the Sample Parquet Dataset (Local DuckDB)
+
+```bash
+cd ..
+chmod +x scripts/seed_data.sh
+./scripts/seed_data.sh
+```
+
+This generates a 250,000-row synthetic `orders.parquet` file locally with DuckDB and uploads it to the CDK-provisioned S3 bucket.
+
+### 3. Run Local-to-Cloud SQL in DuckDB
+
+Launch `duckdb` from the repo root and run [`queries.sql`](./queries.sql):
 
 ```sql
 -- 1. Register AWS extension repo, install & load Athena extension
@@ -66,13 +86,14 @@ ORDER BY total_revenue DESC;
 
 ## Two Gotchas to Watch Out For
 
-1. **Workgroup Engine Version:** Pointing `ATTACH` at a standard Athena Engine v3 (Trino) workgroup will fail. Create a dedicated workgroup with `SelectedEngineVersion: DuckDB` and enable **Managed query results** for Apache Arrow streaming.
+1. **Workgroup Engine Version:** Pointing `ATTACH` at a classic Athena Engine v3 (Trino) workgroup (`primary`) fails immediately. Use a dedicated workgroup with `SelectedEngineVersion: DuckDB` and **Managed query results** enabled for Apache Arrow streaming.
 2. **Filter Pushdown:** Verify with `EXPLAIN` that your `WHERE` filters and heavy aggregations push down into `ATHENA_ARROW_SCAN` in the cloud so DuckDB doesn't pull entire S3 tables over the network to your laptop.
 
 ## Clean Up AWS Resources
 
-Remove all AWS resources created by `setup_aws.sh` so you incur zero ongoing charges:
+Tear down everything provisioned by CDK (including the S3 bucket and its objects) so you incur zero ongoing charges:
 
 ```bash
-./cleanup_aws.sh
+cd cdk
+npx cdk destroy
 ```

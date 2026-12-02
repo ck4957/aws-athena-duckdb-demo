@@ -1,0 +1,5 @@
+.DS_Store
+cdk/node_modules/
+cdk/cdk.out/
+cdk/dist/
+*.parquet
